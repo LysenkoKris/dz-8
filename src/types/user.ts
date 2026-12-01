@@ -14,8 +14,16 @@ export interface StoredUser extends User {
   password: string;
 }
 
+export interface TokenPair {
+  accessToken: string;
+  refreshToken: string;
+  tokenType: "Bearer";
+  expiresIn: number;
+}
+
 export interface AuthSession {
-  token: string;
+  accessToken: string;
+  refreshToken: string;
   userId: string;
 }
 

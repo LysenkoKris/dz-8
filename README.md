@@ -5,6 +5,7 @@
 - фронт: React, TypeScript, Bun, Nanostores, Axios, TanStack Form
 - бэкенд: Bun, TypeScript, PostgreSQL (`backend/`)
 - код подтверждения: `123456`
+- auth: Access (JWT) + Refresh
 
 ```bash
 bun install
@@ -37,3 +38,4 @@ docker compose up --build -d
 Web: `https://localhost`  
 API: `http://localhost:8000` / `https://localhost:8443`  
 Postgres: `localhost:5432`
+pgAdmin: `http://localhost:5050` (`admin@example.com` / `admin123`)

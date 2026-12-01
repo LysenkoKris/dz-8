@@ -1,6 +1,7 @@
 import { sql } from "../db";
 import type { UserRow } from "../types";
 import { error, getBearerToken } from "./http";
+import { verifyAccessToken } from "./tokens";
 
 export async function requireUser(
   request: Request,
@@ -8,15 +9,17 @@ export async function requireUser(
   const token = getBearerToken(request);
   if (!token) return error("Требуется авторизация", 401);
 
+  const payload = verifyAccessToken(token);
+  if (!payload) return error("Access token недействителен или истёк", 401);
+
   const rows = await sql<UserRow[]>`
-    SELECT u.*
-    FROM sessions s
-    JOIN users u ON u.id = s.user_id
-    WHERE s.token = ${token}
+    SELECT *
+    FROM users
+    WHERE id = ${payload.sub}
     LIMIT 1
   `;
 
   const user = rows[0];
-  if (!user) return error("Сессия недействительна", 401);
+  if (!user) return error("Пользователь не найден", 401);
   return { user, token };
 }

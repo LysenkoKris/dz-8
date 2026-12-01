@@ -1,33 +1,46 @@
 import { atom, computed } from "nanostores";
 import * as authApi from "../api/auth";
-import { getErrorMessage, setAuthToken } from "../api/client";
+import { getErrorMessage, setAuthToken, setRefreshHandler } from "../api/client";
 import * as userApi from "../api/user";
 import type {
   ChangePasswordPayload,
   LoginPayload,
   RegisterPayload,
+  TokenPair,
   UpdateProfilePayload,
   User,
   VerifyPayload,
 } from "../types/user";
 
-const TOKEN_KEY = "dz8:token";
+const ACCESS_KEY = "dz8:accessToken";
+const REFRESH_KEY = "dz8:refreshToken";
 const PENDING_USER_KEY = "dz8:pendingUserId";
 
 export const $user = atom<User | null>(null);
-export const $token = atom<string | null>(localStorage.getItem(TOKEN_KEY));
+export const $accessToken = atom<string | null>(localStorage.getItem(ACCESS_KEY));
+export const $refreshToken = atom<string | null>(localStorage.getItem(REFRESH_KEY));
 export const $pendingUserId = atom<string | null>(localStorage.getItem(PENDING_USER_KEY));
 export const $authLoading = atom(false);
 export const $authError = atom<string | null>(null);
 export const $authMessage = atom<string | null>(null);
 
-export const $isAuthenticated = computed($token, (token) => Boolean(token));
+export const $isAuthenticated = computed($accessToken, (token) => Boolean(token));
 
-function persistToken(token: string | null): void {
-  $token.set(token);
-  setAuthToken(token);
-  if (token) localStorage.setItem(TOKEN_KEY, token);
-  else localStorage.removeItem(TOKEN_KEY);
+function persistTokens(pair: TokenPair | null): void {
+  if (pair) {
+    $accessToken.set(pair.accessToken);
+    $refreshToken.set(pair.refreshToken);
+    setAuthToken(pair.accessToken);
+    localStorage.setItem(ACCESS_KEY, pair.accessToken);
+    localStorage.setItem(REFRESH_KEY, pair.refreshToken);
+    return;
+  }
+
+  $accessToken.set(null);
+  $refreshToken.set(null);
+  setAuthToken(null);
+  localStorage.removeItem(ACCESS_KEY);
+  localStorage.removeItem(REFRESH_KEY);
 }
 
 function persistPendingUserId(userId: string | null): void {
@@ -41,17 +54,53 @@ export function clearAuthFeedback(): void {
   $authMessage.set(null);
 }
 
+async function refreshSession(): Promise<string | null> {
+  const currentRefresh = $refreshToken.get();
+  if (!currentRefresh) {
+    persistTokens(null);
+    $user.set(null);
+    return null;
+  }
+
+  try {
+    const result = await authApi.refresh(currentRefresh);
+    persistTokens(result);
+    $user.set(result.user);
+    return result.accessToken;
+  } catch {
+    persistTokens(null);
+    $user.set(null);
+    return null;
+  }
+}
+
+setRefreshHandler(refreshSession);
+
 export async function bootstrapAuth(): Promise<void> {
-  const token = $token.get();
-  setAuthToken(token);
-  if (!token) return;
+  const access = $accessToken.get();
+  const refresh = $refreshToken.get();
+  setAuthToken(access);
+
+  if (!access && !refresh) return;
 
   $authLoading.set(true);
   try {
+    if (access) {
+      try {
+        const user = await userApi.fetchMe();
+        $user.set(user);
+        return;
+      } catch {
+        // Access мог истечь — пробуем refresh.
+      }
+    }
+
+    const nextAccess = await refreshSession();
+    if (!nextAccess) return;
     const user = await userApi.fetchMe();
     $user.set(user);
   } catch {
-    persistToken(null);
+    persistTokens(null);
     $user.set(null);
   } finally {
     $authLoading.set(false);
@@ -102,7 +151,7 @@ export async function loginUser(payload: LoginPayload): Promise<boolean> {
   $authLoading.set(true);
   try {
     const result = await authApi.login(payload);
-    persistToken(result.token);
+    persistTokens(result);
     $user.set(result.user);
     return true;
   } catch (error) {
@@ -115,10 +164,13 @@ export async function loginUser(payload: LoginPayload): Promise<boolean> {
 
 export async function logoutUser(): Promise<void> {
   clearAuthFeedback();
+  const refresh = $refreshToken.get();
   try {
-    await authApi.logout();
-  } catch {}
-  persistToken(null);
+    await authApi.logout(refresh);
+  } catch {
+    // локальный logout всё равно выполняем
+  }
+  persistTokens(null);
   $user.set(null);
 }
 

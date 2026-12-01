@@ -1,6 +1,7 @@
 import type {
   LoginPayload,
   RegisterPayload,
+  TokenPair,
   User,
   VerifyPayload,
 } from "../types/user";
@@ -19,11 +20,22 @@ export async function verify(payload: VerifyPayload): Promise<{ user: User }> {
   return data;
 }
 
-export async function login(payload: LoginPayload): Promise<{ token: string; user: User }> {
-  const { data } = await api.post<{ token: string; user: User }>("/auth/login", payload);
+export async function login(
+  payload: LoginPayload,
+): Promise<TokenPair & { user: User }> {
+  const { data } = await api.post<TokenPair & { user: User }>("/auth/login", payload);
   return data;
 }
 
-export async function logout(): Promise<void> {
-  await api.post("/auth/logout");
+export async function refresh(
+  refreshToken: string,
+): Promise<TokenPair & { user: User }> {
+  const { data } = await api.post<TokenPair & { user: User }>("/auth/refresh", {
+    refreshToken,
+  });
+  return data;
+}
+
+export async function logout(refreshToken: string | null): Promise<void> {
+  await api.post("/auth/logout", refreshToken ? { refreshToken } : {});
 }

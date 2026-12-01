@@ -35,6 +35,10 @@ export interface LoginBody {
   password: string;
 }
 
+export interface RefreshBody {
+  refreshToken: string;
+}
+
 export interface VerifyBody {
   userId: string;
   code: string;

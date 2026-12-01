@@ -2,9 +2,16 @@ import { sql } from "../db";
 import { getBearerToken, error, json, readJson } from "../lib/http";
 import { formatPhone, isCompletePhone, phoneDigits } from "../lib/phone";
 import { hashPassword, verifyPassword } from "../lib/password";
+import {
+  issueTokenPair,
+  revokeRefreshToken,
+  rotateRefreshToken,
+  verifyAccessToken,
+} from "../lib/tokens";
 import { toPublicUser } from "../lib/user";
 import type {
   LoginBody,
+  RefreshBody,
   RegisterBody,
   UserRow,
   VerificationChannel,
@@ -27,6 +34,9 @@ export async function handleAuth(request: Request, path: string): Promise<Respon
   }
   if (path === "/api/auth/login" && request.method === "POST") {
     return login(request);
+  }
+  if (path === "/api/auth/refresh" && request.method === "POST") {
+    return refresh(request);
   }
   if (path === "/api/auth/logout" && request.method === "POST") {
     return logout(request);
@@ -126,18 +136,42 @@ async function login(request: Request): Promise<Response> {
     return error("Сначала подтвердите email или телефон", 403);
   }
 
-  const token = crypto.randomUUID();
-  await sql`
-    INSERT INTO sessions (token, user_id) VALUES (${token}, ${user.id})
-  `;
+  const tokens = await issueTokenPair(user.id);
+  return json({
+    ...tokens,
+    user: toPublicUser(user),
+  });
+}
 
-  return json({ token, user: toPublicUser(user) });
+async function refresh(request: Request): Promise<Response> {
+  const body = await readJson<RefreshBody>(request);
+  if (!body?.refreshToken) return error("Требуется refresh token");
+
+  const rotated = await rotateRefreshToken(body.refreshToken);
+  if (!rotated) return error("Refresh token недействителен или истёк", 401);
+
+  const rows = await sql<UserRow[]>`
+    SELECT * FROM users WHERE id = ${rotated.userId} LIMIT 1
+  `;
+  const user = rows[0];
+  if (!user) return error("Пользователь не найден", 401);
+
+  return json({
+    ...rotated.pair,
+    user: toPublicUser(user),
+  });
 }
 
 async function logout(request: Request): Promise<Response> {
-  const token = getBearerToken(request);
-  if (token) {
-    await sql`DELETE FROM sessions WHERE token = ${token}`;
+  const body = await readJson<RefreshBody>(request);
+  if (body?.refreshToken) {
+    await revokeRefreshToken(body.refreshToken);
   }
+
+  // Access token остаётся короткоживущим; после logout клиент его удаляет.
+  // Проверяем только чтобы единообразно принимать Bearer.
+  const access = getBearerToken(request);
+  if (access) verifyAccessToken(access);
+
   return json({ ok: true });
 }

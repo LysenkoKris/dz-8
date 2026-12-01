@@ -17,6 +17,23 @@ services:
       timeout: 5s
       retries: 10
 
+  pgadmin:
+    image: dpage/pgadmin4:8
+    container_name: dz_8_pgadmin
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: admin123
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+    ports:
+      - ${PGADMIN_PORT:-5050}:80
+    volumes:
+      - dz8_pgadmin:/var/lib/pgadmin
+
   api:
     image: kristina3012/dz-8-api:latest
     build:
@@ -32,6 +49,9 @@ services:
       HTTP_PORT: 80
       HTTPS_PORT: 443
       VERIFICATION_CODE: ${VERIFICATION_CODE:-123456}
+      JWT_SECRET: ${JWT_SECRET:-dz8-dev-jwt-secret-change-me}
+      ACCESS_TOKEN_TTL_SEC: ${ACCESS_TOKEN_TTL_SEC:-900}
+      REFRESH_TOKEN_TTL_SEC: ${REFRESH_TOKEN_TTL_SEC:-604800}
       CERT_KEY_PATH: /certs/server.key
       CERT_CERT_PATH: /certs/server.crt
     ports:
@@ -53,3 +73,4 @@ services:
 
 volumes:
   dz8_pg:
+  dz8_pgadmin:

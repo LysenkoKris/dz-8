@@ -1,8 +1,11 @@
 node_modules
+docs/node_modules
 
 out
 dist
 *.tgz
+docs/report.pdf
+docs/report-pages/
 
 coverage
 *.lcov
